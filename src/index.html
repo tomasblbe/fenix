@@ -1,0 +1,103 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin:0; overflow:hidden; background:transparent; }
+  canvas { display:block; }
+</style>
+</head>
+<body>
+<canvas id="room"></canvas>
+<script>
+const canvas = document.getElementById('room');
+const ctx = canvas.getContext('2d');
+const sheet = new Image();
+sheet.src = 'assets/cat.png';
+const FW = 32, FH = 32, SCALE = 2;
+
+const anims = {
+  idle1:  { row: 0, frames: 4 }, idle2:  { row: 1, frames: 4 },
+  clean1: { row: 2, frames: 4 }, clean2: { row: 3, frames: 4 },
+  walk1:  { row: 4, frames: 8 }, walk2:  { row: 5, frames: 8 },
+  sleep:  { row: 6, frames: 4 }, paw:    { row: 7, frames: 6 },
+  jump:   { row: 8, frames: 7 }, scared: { row: 9, frames: 8 }
+};
+const activities = Object.keys(anims).filter(n => !n.startsWith('walk'));
+const cat = { x: 200, target: 200, dir: 1, state: 'idle1', walk: 'walk1', timer: 3, started: 0 };
+let clock = 0, last = 0;
+
+const walking = () => cat.x !== cat.target;
+const pick = list => list[Math.floor(Math.random() * list.length)];
+const onCat = (x, y) =>
+  Math.abs(x - cat.x) < FW * SCALE / 2 && y > canvas.height - FH * SCALE && y <= canvas.height;
+
+function update(dt) {
+  clock += dt;
+  if (walking()) {
+    const gap = cat.target - cat.x;
+    cat.dir = Math.sign(gap);
+    cat.x += cat.dir * Math.min(70 * dt, Math.abs(gap));
+  } else if ((cat.timer -= dt) <= 0) {
+    cat.state = pick(activities.filter(n => n !== cat.state));
+    cat.walk = pick(['walk1', 'walk2']);
+    cat.target = 40 + Math.random() * (canvas.width - 80);
+    cat.timer = 3 + Math.random() * 4;
+    cat.started = clock;
+  }
+}
+
+let lastKey = "";
+
+function frame(time) {
+  const dt = Math.min((time - last) / 1000, 0.1);
+  last = time;
+  if (canvas.width !== innerWidth || canvas.height !== innerHeight) {
+    canvas.width = innerWidth;
+    canvas.height = innerHeight;
+  }
+  update(dt);
+  if (sheet.complete && sheet.naturalWidth) {
+  const a = anims[walking() ? cat.walk : cat.state];
+  const i = Math.floor((clock - cat.started) * 8) % a.frames;
+  const key = [a.row, i, Math.round(cat.x), cat.dir, canvas.width].join();
+  if (key !== lastKey) {
+    lastKey = key;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.save();
+    ctx.translate(cat.x, canvas.height);
+    ctx.scale(cat.dir, 1);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sheet, i * FW, a.row * FH, FW, FH,
+                  -FW * SCALE / 2, -FH * SCALE, FW * SCALE, FH * SCALE);
+    ctx.restore();
+  }
+  }
+  setTimeout(() => frame(performance.now()), 33);
+}
+requestAnimationFrame(frame);
+
+addEventListener('mousedown', e => {
+  if (!onCat(e.clientX, e.clientY)) return;
+  cat.state = 'jump';
+  cat.target = cat.x;
+  cat.timer = anims.jump.frames / 8;
+  cat.started = clock;
+});
+
+// let clicks pass through unless the cursor is over the cat
+const { getCurrentWindow, cursorPosition } = window.__TAURI__.window;
+const win = getCurrentWindow();
+async function checkCursor() {
+  try {
+    const [c, p, s] = await Promise.all([cursorPosition(), win.innerPosition(), win.scaleFactor()]);
+    await win.setIgnoreCursorEvents(!onCat((c.x - p.x) / s, (c.y - p.y) / s));
+  } catch (err) {
+    console.error(err);
+  }
+  setTimeout(checkCursor, 100);
+}
+checkCursor();
+</script>
+</body>
+</html>
